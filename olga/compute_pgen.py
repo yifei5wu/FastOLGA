@@ -303,6 +303,55 @@ except (ImportError, AttributeError):
 #3) not 'safe mode'. i.e. reading from file, printing to stdout
 
 
+def _precompute_batch_pgens(pgen_model, seqs, seq_types, V_usage_masks,
+                            J_usage_masks, seq_type_out, print_warnings,
+                            n_jobs=None):
+    """Precompute all amino-acid and nucleotide Pgens with the batch engine."""
+    n = len(seqs)
+    aa_vals = [None] * n
+    nt_vals = [None] * n
+    aa_texts = [None] * n
+    q_aa = []
+    q_nt = []
+    q_v = []
+    q_j = []
+    q_vn = []
+    q_jn = []
+    idx_aa = []
+    idx_nt = []
+    for i, seq in enumerate(seqs):
+        st = seq_types[i]
+        if st == 'aaseq':
+            q_aa.append(seq)
+            q_v.append(V_usage_masks[i])
+            q_j.append(J_usage_masks[i])
+            idx_aa.append(i)
+        elif st == 'ntseq' and len(seq) % 3 == 0:
+            if seq_type_out is None or seq_type_out == 'aaseq':
+                aaseq = nt2aa(seq)
+                aa_texts[i] = aaseq
+                q_aa.append(aaseq)
+                q_v.append(V_usage_masks[i])
+                q_j.append(J_usage_masks[i])
+                idx_aa.append(i)
+            if seq_type_out is None or seq_type_out == 'ntseq':
+                q_nt.append(seq)
+                q_vn.append(V_usage_masks[i])
+                q_jn.append(J_usage_masks[i])
+                idx_nt.append(i)
+    if q_aa:
+        vals = pgen_model.compute_aa_CDR3_pgen_batch(
+            q_aa, q_v, q_j, print_warnings=print_warnings, n_jobs=n_jobs)
+        for k, v in enumerate(vals):
+            aa_vals[idx_aa[k]] = v
+    if q_nt:
+        vals = pgen_model.compute_nt_CDR3_pgen_batch(
+            q_nt, q_vn, q_jn, print_warnings=print_warnings, n_jobs=n_jobs)
+        for k, v in enumerate(vals):
+            nt_vals[idx_nt[k]] = v
+    return aa_vals, nt_vals, aa_texts
+
+
 def main():
     """Compute Pgens from a file and output to another file."""
 
@@ -349,6 +398,7 @@ def main():
     parser.add_option('--raw_gene_mask_delimiter', type='str', dest='gene_mask_delimiter', help="declare delimiter of gene masks as a raw string.")
     parser.add_option('--comment_delimiter', type='str', dest='comment_delimiter', help="character or string to indicate comment or header lines to skip.")
     parser.add_option('--skip_fast_pgen', action='store_true', dest='skip_fast_pgen', default=False, help='Skip the numba implementation to calculate Pgen, which is much faster.')
+    parser.add_option('--num_threads', type='int', dest='num_threads', default=None, help='number of worker threads for the batch Pgen implementation (default: all available threads).')
 
     (options, args) = parser.parse_args()
 
@@ -510,6 +560,7 @@ def main():
     V_mask_index = options.V_mask_index #Default is not conditioning on V identity
     J_mask_index = options.J_mask_index #Default is not conditioning on J identity
     skip_empty = options.skip_empty
+    num_threads = options.num_threads
 
     seq_type_out = options.seq_type_out #type of pgens to be computed. Can be ntseq, aaseq, or both
     if seq_type_out is not None:
@@ -716,24 +767,40 @@ def main():
 
             outfile = open(outfile_name, 'w')
             start_time = time.time()
+            use_batch = hasattr(pgen_model, 'compute_aa_CDR3_pgen_batch')
+            if use_batch:
+                aa_vals, nt_vals, aa_texts = _precompute_batch_pgens(
+                    pgen_model, seqs, seq_types, V_usage_masks, J_usage_masks,
+                    seq_type_out, print_warnings, n_jobs=num_threads)
             for i, seq in enumerate(seqs):
                 if seq_types[i] == 'aaseq':
-                    #Compute Pgen and print out
-                    c_pgen_line = seq + delimiter_out + str(pgen_model.compute_aa_CDR3_pgen(seq, V_usage_masks[i], J_usage_masks[i], print_warnings))
+                    if use_batch:
+                        c_pgen_line = seq + delimiter_out + str(aa_vals[i])
+                    else:
+                        c_pgen_line = seq + delimiter_out + str(pgen_model.compute_aa_CDR3_pgen(seq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                 if seq_types[i] == 'regex':
                     #Compute Pgen and print out
                     c_pgen_line = seq + delimiter_out + str(pgen_model.compute_regex_CDR3_template_pgen(seq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                 elif seq_types[i] == 'ntseq':
                     ntseq = seq
                     if len(ntseq) % 3 == 0: #inframe sequence
-                        aaseq = nt2aa(ntseq)
+                        aaseq = aa_texts[i] if use_batch else nt2aa(ntseq)
                         #Compute Pgen and print out based on recomb_type and seq_type_out
                         if seq_type_out is None:
-                            c_pgen_line = ntseq + delimiter_out + str(pgen_model.compute_nt_CDR3_pgen(ntseq, V_usage_masks[i], J_usage_masks[i], print_warnings)) + delimiter_out + aaseq + delimiter_out +  str(pgen_model.compute_aa_CDR3_pgen(aaseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
+                            if use_batch:
+                                c_pgen_line = ntseq + delimiter_out + str(nt_vals[i]) + delimiter_out + aaseq + delimiter_out + str(aa_vals[i])
+                            else:
+                                c_pgen_line = ntseq + delimiter_out + str(pgen_model.compute_nt_CDR3_pgen(ntseq, V_usage_masks[i], J_usage_masks[i], print_warnings)) + delimiter_out + aaseq + delimiter_out +  str(pgen_model.compute_aa_CDR3_pgen(aaseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                         elif seq_type_out == 'ntseq':
-                            c_pgen_line = ntseq + delimiter_out + str(pgen_model.compute_nt_CDR3_pgen(ntseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
+                            if use_batch:
+                                c_pgen_line = ntseq + delimiter_out + str(nt_vals[i])
+                            else:
+                                c_pgen_line = ntseq + delimiter_out + str(pgen_model.compute_nt_CDR3_pgen(ntseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                         elif seq_type_out == 'aaseq':
-                            c_pgen_line = aaseq + delimiter_out + str(pgen_model.compute_aa_CDR3_pgen(aaseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
+                            if use_batch:
+                                c_pgen_line = aaseq + delimiter_out + str(aa_vals[i])
+                            else:
+                                c_pgen_line = aaseq + delimiter_out + str(pgen_model.compute_aa_CDR3_pgen(aaseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                     else: #out of frame sequence -- Pgens are 0 and use 'out_of_frame' for aaseq
                         if seq_type_out is None:
                             c_pgen_line = ntseq + delimiter_out + '0' + delimiter_out + 'out_of_frame' + delimiter_out + '0'
@@ -802,24 +869,40 @@ def main():
 
         else: #NO OUTFILE -- print directly to stdout
             start_time = time.time()
+            use_batch = hasattr(pgen_model, 'compute_aa_CDR3_pgen_batch')
+            if use_batch:
+                aa_vals, nt_vals, aa_texts = _precompute_batch_pgens(
+                    pgen_model, seqs, seq_types, V_usage_masks, J_usage_masks,
+                    seq_type_out, print_warnings, n_jobs=num_threads)
             for i, seq in enumerate(seqs):
                 if seq_types[i] == 'aaseq':
-                    #Compute Pgen and print out
-                    c_pgen_line = seq + delimiter_out + str(pgen_model.compute_aa_CDR3_pgen(seq, V_usage_masks[i], J_usage_masks[i], print_warnings))
+                    if use_batch:
+                        c_pgen_line = seq + delimiter_out + str(aa_vals[i])
+                    else:
+                        c_pgen_line = seq + delimiter_out + str(pgen_model.compute_aa_CDR3_pgen(seq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                 if seq_types[i] == 'regex':
                     #Compute Pgen and print out
                     c_pgen_line = seq + delimiter_out + str(pgen_model.compute_regex_CDR3_template_pgen(seq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                 elif seq_types[i] == 'ntseq':
                     ntseq = seq
                     if len(ntseq) % 3 == 0: #inframe sequence
-                        aaseq = nt2aa(ntseq)
+                        aaseq = aa_texts[i] if use_batch else nt2aa(ntseq)
                         #Compute Pgen and print out based on recomb_type and seq_type_out
                         if seq_type_out is None:
-                            c_pgen_line = ntseq + delimiter_out + str(pgen_model.compute_nt_CDR3_pgen(ntseq, V_usage_masks[i], J_usage_masks[i], print_warnings)) + delimiter_out + aaseq + delimiter_out +  str(pgen_model.compute_aa_CDR3_pgen(aaseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
+                            if use_batch:
+                                c_pgen_line = ntseq + delimiter_out + str(nt_vals[i]) + delimiter_out + aaseq + delimiter_out + str(aa_vals[i])
+                            else:
+                                c_pgen_line = ntseq + delimiter_out + str(pgen_model.compute_nt_CDR3_pgen(ntseq, V_usage_masks[i], J_usage_masks[i], print_warnings)) + delimiter_out + aaseq + delimiter_out +  str(pgen_model.compute_aa_CDR3_pgen(aaseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                         elif seq_type_out == 'ntseq':
-                            c_pgen_line = ntseq + delimiter_out + str(pgen_model.compute_nt_CDR3_pgen(ntseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
+                            if use_batch:
+                                c_pgen_line = ntseq + delimiter_out + str(nt_vals[i])
+                            else:
+                                c_pgen_line = ntseq + delimiter_out + str(pgen_model.compute_nt_CDR3_pgen(ntseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                         elif seq_type_out == 'aaseq':
-                            c_pgen_line = aaseq + delimiter_out + str(pgen_model.compute_aa_CDR3_pgen(aaseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
+                            if use_batch:
+                                c_pgen_line = aaseq + delimiter_out + str(aa_vals[i])
+                            else:
+                                c_pgen_line = aaseq + delimiter_out + str(pgen_model.compute_aa_CDR3_pgen(aaseq, V_usage_masks[i], J_usage_masks[i], print_warnings))
                     else: #out of frame sequence -- Pgens are 0 and use 'out_of_frame' for aaseq
                         if seq_type_out is None:
                             c_pgen_line = ntseq + delimiter_out + '0' + delimiter_out + 'out_of_frame' + delimiter_out + '0'

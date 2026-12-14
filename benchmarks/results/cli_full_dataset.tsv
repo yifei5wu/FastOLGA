@@ -1,0 +1,2 @@
+dataset	model	n_seqs	threads	wall_sec	compute_sec	seq_per_sec_wall	seq_per_sec_compute	baseline_old_fast_seq_per_sec	notes
+/local/.../10_test_1.tsv	humanTRB	390902	16	7.863	4.52	49714	86483	6391	CLI includes file read, optional V/J mask parsing, output write; compute_sec from CLI progress message
