@@ -1,2 +1,0 @@
-dataset	model	n_seqs	threads	wall_sec	cli_internal_sec	seq_per_sec_wall	seq_per_sec_internal	old_fast_wall_sec	old_fast_seq_per_sec	speedup_vs_old_fast_wall	notes
-/home/data/wuyifei/project_2027/itcr_individual/workshop/01_training/data/10_test_1.tsv	humanTRB	390902	128	2.770	1.280	141120	305392	64.095	6099	23.14	CLI includes file read, sequence typing, per-sequence V/J mask caching, streaming batch Pgen and output write; internal_sec is CLI completion message

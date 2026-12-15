@@ -1,0 +1,37 @@
+{
+  "default_dataset": "reference_TRB",
+  "datasets": {
+    "reference_TRB": {
+      "path": "benchmarks/reference_data/reference_TRB.tsv",
+      "model": "humanTRB",
+      "lines_to_skip": 1,
+      "seq_in": 2,
+      "v_in": 0,
+      "j_in": 1,
+      "n_sequences": 390902,
+      "sha256": "853545c7530ebf731e773cd5c09658d0cfdc6329033550ada12acce486d7948d"
+    }
+  },
+  "tools": {
+    "fastolga": {
+      "description": "OLGA compute_pgen with FastPgen batch backend",
+      "command": [
+        "{python}",
+        "{repo}/olga/compute_pgen.py",
+        "--{model}",
+        "-i", "{dataset_path}",
+        "--lines_to_skip", "{lines_to_skip}",
+        "--seq_in", "{seq_in}",
+        "--v_in", "{v_in}",
+        "--j_in", "{j_in}",
+        "--display_off",
+        "--time_updates_off",
+        "--num_threads", "{threads}",
+        "-o", "{output}"
+      ],
+      "env": {
+        "PYTHONPATH": "{repo}"
+      }
+    }
+  }
+}

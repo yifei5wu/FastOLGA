@@ -23,9 +23,7 @@ import olga.load_model as lm
 import olga.generation_probability as gp
 from olga.performance.fast_pgen import FastPgen
 
-DEFAULT_LOCAL_TRB = (
-    "/home/data/wuyifei/project_2027/itcr_individual/workshop/01_training/data/10_test_1.tsv"
-)
+DEFAULT_LOCAL_TRB = os.path.join(REPO, "benchmarks", "reference_data", "reference_TRB.tsv")
 
 
 def load_model(model, typ):

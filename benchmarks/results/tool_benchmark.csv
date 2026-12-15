@@ -1,0 +1,7 @@
+tool,dataset,model,n_sequences,threads,repeats,median_sec,min_sec,max_sec,speedup_vs_1thread,output_rows_ok
+fastolga,reference_TRB,humanTRB,390902,1,3,11.5037,11.4990,11.5409,1.000,True
+fastolga,reference_TRB,humanTRB,390902,2,3,6.9146,6.8888,6.9328,1.664,True
+fastolga,reference_TRB,humanTRB,390902,4,3,4.6678,4.6662,4.6688,2.464,True
+fastolga,reference_TRB,humanTRB,390902,8,3,3.5597,3.5379,3.5621,3.232,True
+fastolga,reference_TRB,humanTRB,390902,16,3,3.1604,3.1342,3.2362,3.640,True
+fastolga,reference_TRB,humanTRB,390902,32,3,2.9428,2.8683,2.9576,3.909,True
