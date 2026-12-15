@@ -15,8 +15,8 @@ Synthetic TRB CDR3 datasets generated from the OLGA `humanTRB` model with fixed 
 | Tier | Sequences | FastOLGA | OLGA-Original | OLGA-Numba | OLGA-Numba (process-sharded) | IGoR | Repeats |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | tiny_TRB | 100 | 1T | 1T | 1T | 1T | 1T | 5 |
-| medium_TRB | 10,000 | 32T | - | 1T | 32 processes | 32T | 1 |
-| large_TRB | 100,000 | 32T | - | 1T | 32 processes | 32T | 1 |
+| medium_TRB | 10,000 | 32T | 1T | 1T | 32 processes | 32T | 1 |
+| large_TRB | 100,000 | 32T | 1T | 1T | 32 processes | 32T | 1 |
 | huge_TRB | 1,000,000 | 32T | - | - | 32 processes | - | 1 |
 
 FastOLGA uses built-in threads (`--num_threads`); OLGA-Numba uses its standard single-thread implementation; OLGA-Numba process-sharded runs standard OLGA CLI processes on disjoint input ranges; IGoR uses its `-threads` option.
@@ -36,13 +36,13 @@ python benchmarks/benchmark_tool.py --dataset tiny_TRB --tools fastolga,olga_ori
 Medium dataset, 1 repeat:
 
 ```bash
-python benchmarks/benchmark_tool.py --dataset medium_TRB --tools fastolga,olga_numba,olga_numba_parallel,igor --tool-threads "fastolga=1,2,4,8,16,32;olga_numba=1;olga_numba_parallel=1,2,4,8,16,32;igor=32" --repeats 1 --out benchmarks/results/medium_tool_comparison.tsv
+python benchmarks/benchmark_tool.py --dataset medium_TRB --tools fastolga,olga_original,olga_numba,olga_numba_parallel,igor --tool-threads "fastolga=1,2,4,8,16,32;olga_original=1;olga_numba=1;olga_numba_parallel=1,2,4,8,16,32;igor=32" --repeats 1 --out benchmarks/results/medium_tool_comparison.tsv
 ```
 
-Large dataset, fastolga, olga_numba, olga_numba_parallel and igor, 1 repeat:
+Large dataset, fastolga, olga_original, olga_numba, olga_numba_parallel and igor, 1 repeat:
 
 ```bash
-python benchmarks/benchmark_tool.py --dataset large_TRB --tools fastolga,olga_numba,olga_numba_parallel,igor --tool-threads "fastolga=1,2,4,8,16,32;olga_numba=1;olga_numba_parallel=1,2,4,8,16,32;igor=32" --repeats 1 --out benchmarks/results/large_tool_comparison.tsv
+python benchmarks/benchmark_tool.py --dataset large_TRB --tools fastolga,olga_original,olga_numba,olga_numba_parallel,igor --tool-threads "fastolga=1,2,4,8,16,32;olga_original=1;olga_numba=1;olga_numba_parallel=1,2,4,8,16,32;igor=32" --repeats 1 --out benchmarks/results/large_tool_comparison.tsv
 ```
 
 Huge dataset, fastolga and process-sharded olga_numba thread comparison, 1 repeat:

@@ -13,3 +13,4 @@ olga_numba_parallel	large_TRB	humanTRB	100000	4	1	5.8319	5.8319	5.8319	3.129	Tru
 olga_numba_parallel	large_TRB	humanTRB	100000	8	1	3.7277	3.7277	3.7277	4.895	True
 olga_numba_parallel	large_TRB	humanTRB	100000	16	1	2.9647	2.9647	2.9647	6.155	True
 olga_numba_parallel	large_TRB	humanTRB	100000	32	1	2.7861	2.7861	2.7861	6.550	True
+olga_original	large_TRB	humanTRB	100000	1	1	1519.1728	1519.1728	1519.1728	1.000	True
