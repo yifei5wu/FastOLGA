@@ -18,6 +18,121 @@ except ImportError:
     NUMBA_INSTALLED = False
 
 
+class _MaskResolver:
+    """Incremental per-sequence mask resolver with formatting and CSR caching."""
+
+    __slots__ = ('pgen', 'is_v', 'print_warnings', 'default', 'key_to_id',
+                 'arrays', 'u_off', 'u_flat', '_built_count')
+
+    def __init__(self, pgen, is_v, print_warnings):
+        self.pgen = pgen
+        self.is_v = is_v
+        self.print_warnings = print_warnings
+        self.default = pgen._v_mask_default if is_v else pgen._j_mask_default
+        self.key_to_id = {}
+        self.arrays = []
+        self.u_off = None
+        self.u_flat = np.zeros(0, dtype=np.int32)
+        self._built_count = 0
+
+    def _resolve_key(self, m):
+        if m is None:
+            return None
+        if type(m) is str:
+            return m
+        if type(m) is list:
+            if len(m) == 1 and type(m[0]) is str:
+                return m[0]
+            return tuple(m)
+        if type(m) is tuple:
+            if len(m) == 1 and type(m[0]) is str:
+                return m[0]
+            return m
+        if isinstance(m, str):
+            return str(m)
+        if isinstance(m, (list, tuple)):
+            if len(m) == 1 and isinstance(m[0], str):
+                return str(m[0])
+            return tuple(m)
+        if isinstance(m, np.ndarray):
+            if m.size == 1:
+                return m.reshape(-1)[0].item()
+            return tuple(m.tolist())
+        return str(m)
+
+    def _ensure_unique(self):
+        cnt = len(self.arrays)
+        if self._built_count == cnt:
+            return
+        u_off = np.zeros(cnt + 1, dtype=np.int64)
+        total = 0
+        for k, a in enumerate(self.arrays):
+            total += len(a)
+            u_off[k + 1] = total
+        self.u_off = u_off
+        self.u_flat = np.concatenate(self.arrays).astype(np.int32, copy=False) if cnt else np.zeros(0, dtype=np.int32)
+        self._built_count = cnt
+
+    def prepare_range(self, masks, start, end):
+        pgen = self.pgen
+        n = end - start
+        if n == 0:
+            d = self.default
+            return d, pgen._empty_off, 1, len(d), len(d)
+        key_to_id = self.key_to_id
+        arrays = self.arrays
+        default = self.default
+        is_v = self.is_v
+        pw = self.print_warnings
+        get = key_to_id.get
+        ids_list = None
+        block = masks[start:end]
+        try:
+            ids_list = [key_to_id[m] for m in block]
+        except (KeyError, TypeError):
+            ids_list = None
+        if ids_list is None:
+            ids_list = [0] * n
+            resolve_key = self._resolve_key
+            for k in range(n):
+                m = block[k]
+                if type(m) is str:
+                    key = m
+                elif m is None:
+                    key = None
+                elif (type(m) is list or type(m) is tuple) and len(m) == 1 and type(m[0]) is str:
+                    key = m[0]
+                else:
+                    key = resolve_key(m)
+                uid = get(key)
+                if uid is None:
+                    uid = len(arrays)
+                    key_to_id[key] = uid
+                    if m is None:
+                        arr = default
+                    elif is_v:
+                        arr = np.asarray(pgen._impl.format_usage_masks(m, None, pw)[0], dtype=np.int32)
+                    else:
+                        arr = np.asarray(pgen._impl.format_usage_masks(None, m, pw)[1], dtype=np.int32)
+                    arrays.append(arr)
+                ids_list[k] = uid
+        first_id = ids_list[0]
+        if ids_list.count(first_id) == n:
+            arr = arrays[int(first_id)]
+            return arr, pgen._empty_off, 1, len(arr), len(arr)
+        ids = np.asarray(ids_list, dtype=np.int32)
+        self._ensure_unique()
+        lengths = np.diff(self.u_off)
+        counts = lengths[ids]
+        offsets = np.empty(n + 1, dtype=np.int64)
+        offsets[0] = 0
+        np.cumsum(counts, out=offsets[1:])
+        flat = np.empty(int(offsets[n]), dtype=np.int32)
+        fk.build_csr_from_ids(ids, self.u_off, self.u_flat, offsets, flat)
+        max_cnt = int(counts.max())
+        return flat, offsets, 0, max_cnt, max_cnt
+
+
 class FastPgen:
     """ A wrapper around OLGA's ``GenerationProbabilityVJ`` /
     ``GenerationProbabilityVDJ`` with fused numba Pgen kernels.
@@ -75,6 +190,12 @@ class FastPgen:
             trans[b] = v if 0 <= v < 255 else 255
         self._aa_trans = bytes(trans)
         self._fast_encode_ok = (self.num_aa <= 254)
+        ntrans = bytearray(256)
+        for b in range(256):
+            ntrans[b] = 255
+        for i, c in enumerate(b'ACGTacgt'):
+            ntrans[c] = i % 4
+        self._nt_trans = bytes(ntrans)
 
         # codon compatibility tables
         num_aa = self.num_aa
@@ -364,62 +485,22 @@ class FastPgen:
             out[i] = idx
         return out
 
-    def _format_mask_for_batch(self, mask, is_v, print_warnings, cache):
-        if mask is None:
-            key = None
-        elif isinstance(mask, str):
-            key = ('s', mask)
-        elif isinstance(mask, (list, tuple, np.ndarray)):
-            key = ('t', tuple(mask))
-        else:
-            key = ('o', str(mask))
-        if key in cache:
-            return cache[key]
-        if is_v:
-            fmt = self._impl.format_usage_masks(mask, None, print_warnings)[0]
-        else:
-            fmt = self._impl.format_usage_masks(None, mask, print_warnings)[1]
-        arr = np.asarray(fmt, dtype=np.int32)
-        cache[key] = arr
-        return arr
-
     def _prepare_batch_masks(self, masks, n, is_v, print_warnings):
         default = self._v_mask_default if is_v else self._j_mask_default
         if masks is None:
             return default, self._empty_off, 1, len(default), len(default)
         if isinstance(masks, str):
-            cache = {}
-            arr = self._format_mask_for_batch(masks, is_v, print_warnings, cache)
+            if is_v:
+                fmt = self._impl.format_usage_masks(masks, None, print_warnings)[0]
+            else:
+                fmt = self._impl.format_usage_masks(None, masks, print_warnings)[1]
+            arr = np.asarray(fmt, dtype=np.int32)
             return arr, self._empty_off, 1, len(arr), len(arr)
-        # per-sequence masks
         if len(masks) != n:
             raise ValueError('Per-sequence masks must have the same length as CDR3_seqs')
-        cache = {}
-        formatted = [None] * n
-        first = None
-        same = True
-        max_cnt = 0
-        for i, m in enumerate(masks):
-            arr = self._format_mask_for_batch(m, is_v, print_warnings, cache)
-            formatted[i] = arr
-            if len(arr) > max_cnt:
-                max_cnt = len(arr)
-            if first is None:
-                first = arr
-            elif same and (first.shape != arr.shape or not np.array_equal(first, arr)):
-                same = False
-        if same:
-            return first, self._empty_off, 1, len(first), max_cnt
-        offsets = np.zeros(n + 1, dtype=np.int64)
-        total = 0
-        for i in range(n):
-            total += len(formatted[i])
-            offsets[i + 1] = total
-        flat = np.empty(total, dtype=np.int32)
-        for i in range(n):
-            a = formatted[i]
-            flat[offsets[i]:offsets[i + 1]] = a
-        return flat, offsets, 0, max_cnt, max_cnt
+        if n == 0:
+            return default, self._empty_off, 1, len(default), len(default)
+        return _MaskResolver(self, is_v, print_warnings).prepare_range(masks, 0, n)
 
     # ------------------------------------------------------------------
     # Single-sequence API
@@ -598,7 +679,7 @@ class FastPgen:
     # Batch API
     # ------------------------------------------------------------------
     @staticmethod
-    def _choose_chunks(n, n_jobs):
+    def _resolve_threads(n_jobs, n=None):
         if n_jobs is not None:
             threads = int(n_jobs)
         else:
@@ -607,7 +688,14 @@ class FastPgen:
             except Exception:
                 import os
                 threads = os.cpu_count() or 1
-        threads = max(1, threads)
+            if n is not None:
+                # Avoid spawning hundreds of workers for small batches.
+                threads = min(threads, max(1, (n + 63) // 64))
+        return max(1, threads)
+
+    @classmethod
+    def _choose_chunks(cls, n, n_jobs):
+        threads = cls._resolve_threads(n_jobs, n)
         # Keep at least ~16 sequences per chunk to amortize thread overhead.
         return max(1, min(n, threads, max(1, (n + 15) // 16)))
 
@@ -643,6 +731,27 @@ class FastPgen:
 
     def _encode_aa_batch(self, seqs):
         n = len(seqs)
+        if n == 0:
+            return np.zeros((0, 1), dtype=np.int16), np.zeros(0, dtype=np.int32), []
+        # Fast vectorized path: join all sequences, encode/translate the flat
+        # byte buffer once, then scatter into a zero-padded 2D int16 array.
+        if self._fast_encode_ok:
+            try:
+                lens = np.fromiter(map(len, seqs), dtype=np.int32, count=n)
+                joined = ''.join(seqs)
+                raw = joined.encode('latin-1').translate(self._aa_trans)
+                if b'\xff' not in raw:
+                    offsets = np.empty(n + 1, dtype=np.int64)
+                    offsets[0] = 0
+                    np.cumsum(lens, out=offsets[1:])
+                    maxlen = max(1, int(lens.max()))
+                    buf = np.zeros((n, maxlen), dtype=np.int16)
+                    flat = np.frombuffer(raw, dtype=np.uint8)
+                    fk.scatter_encoded_to_padded(flat, offsets, lens, buf)
+                    return buf, lens, []
+            except (TypeError, UnicodeEncodeError, AttributeError, ValueError):
+                pass
+        # General fallback (non-latin1/custom strings or invalid symbols).
         raw = [None] * n
         fallback = [None] * n
         lens = np.zeros(n, dtype=np.int32)
@@ -688,6 +797,93 @@ class FastPgen:
                 buf[i, :len(a)] = a
         return buf, lens, invalid
 
+    def _compute_aa_streaming(self, seqs, V_usage_masks, J_usage_masks,
+                              print_warnings, threads):
+        n = len(seqs)
+        invalid_all = []
+
+        def encode_block(s, e):
+            aa_b, lens_b, inv_b = self._encode_aa_batch(seqs[s:e])
+            if inv_b:
+                invalid_all.extend(s + k for k in inv_b)
+            return aa_b, lens_b
+
+        out = self._compute_streaming(
+            n, encode_block, V_usage_masks, J_usage_masks,
+            print_warnings, threads)
+        return out, invalid_all
+
+    def _compute_streaming(self, n, encode_block, V_usage_masks, J_usage_masks,
+                           print_warnings, threads):
+        """Block-wise producer-consumer pipeline for large sequence batches.
+
+        The main thread prepares small blocks (encoding + mask CSR) while a
+        persistent worker pool computes earlier blocks.  This overlaps the
+        serial Python preparation with the GIL-releasing numba kernels and
+        gives dynamic load balancing across heterogeneous sequence lengths.
+        """
+        from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+        if V_usage_masks is None or isinstance(V_usage_masks, str):
+            v_static = self._prepare_batch_masks(V_usage_masks, n, True, print_warnings)
+            v_resolver = None
+        else:
+            if len(V_usage_masks) != n:
+                raise ValueError('Per-sequence masks must have the same length as CDR3_seqs')
+            v_static = None
+            v_resolver = _MaskResolver(self, True, print_warnings)
+        if J_usage_masks is None or isinstance(J_usage_masks, str):
+            j_static = self._prepare_batch_masks(J_usage_masks, n, False, print_warnings)
+            j_resolver = None
+        else:
+            if len(J_usage_masks) != n:
+                raise ValueError('Per-sequence masks must have the same length as CDR3_seqs')
+            j_static = None
+            j_resolver = _MaskResolver(self, False, print_warnings)
+
+        target_blocks = max(threads * 2, 32)
+        block_size = max(256, min(1536, (n + target_blocks - 1) // target_blocks))
+        block_size = min(block_size, n)
+        n_blocks = (n + block_size - 1) // block_size
+        workers = min(threads, n_blocks)
+        max_outstanding = max(workers * 2, 8)
+        out = np.empty(n, dtype=np.float64)
+        executor = ThreadPoolExecutor(max_workers=workers)
+        pending = {}
+        try:
+            for b in range(n_blocks):
+                s = b * block_size
+                e = min(n, s + block_size)
+                aa_b, lens_b = encode_block(s, e)
+                if v_resolver is None:
+                    v_args = v_static
+                else:
+                    v_args = v_resolver.prepare_range(V_usage_masks, s, e)
+                if j_resolver is None:
+                    j_args = j_static
+                else:
+                    j_args = j_resolver.prepare_range(J_usage_masks, s, e)
+                maxJ = max(1, int(j_args[3]) if j_args[2] != 0 else int(j_args[4]))
+                fut = executor.submit(
+                    self._call_chunk, aa_b, lens_b, 0, e - s,
+                    v_args[0], v_args[1], int(v_args[2]), int(v_args[3]),
+                    j_args[0], j_args[1], int(j_args[2]), int(j_args[3]),
+                    maxJ
+                )
+                pending[fut] = (s, e)
+                if len(pending) >= max_outstanding:
+                    done, _ = wait(list(pending), return_when=FIRST_COMPLETED)
+                    for f in done:
+                        s0, e0 = pending.pop(f)
+                        out[s0:e0] = f.result()
+            while pending:
+                done, _ = wait(list(pending), return_when=FIRST_COMPLETED)
+                for f in done:
+                    s0, e0 = pending.pop(f)
+                    out[s0:e0] = f.result()
+        finally:
+            executor.shutdown(wait=True)
+        return out
+
     def compute_aa_CDR3_pgen_batch(self, CDR3_seqs,
                                    V_usage_masks=None, J_usage_masks=None,
                                    print_warnings=False, n_jobs=None):
@@ -701,24 +897,61 @@ class FastPgen:
         n = len(seqs)
         if n == 0:
             return np.zeros(0, dtype=np.float64)
-        aa_seqs, seq_lens, invalid = self._encode_aa_batch(seqs)
-        v_flat, v_off, v_uniform, v_uniform_len, v_maxcnt = \
-            self._prepare_batch_masks(V_usage_masks, n, True, print_warnings)
-        j_flat, j_off, j_uniform, j_uniform_len, j_maxcnt = \
-            self._prepare_batch_masks(J_usage_masks, n, False, print_warnings)
-        maxJ = max(1, j_uniform_len if j_uniform != 0 else j_maxcnt)
-        n_chunks = self._choose_chunks(n, n_jobs)
-        out = self._call_batch(
-            aa_seqs, seq_lens,
-            v_flat, v_off, v_uniform, v_uniform_len,
-            j_flat, j_off, j_uniform, j_uniform_len,
-            n_chunks, maxJ
-        )
+        threads = self._resolve_threads(n_jobs, n)
+        if n >= 4096 and threads > 1:
+            out, invalid = self._compute_aa_streaming(
+                seqs, V_usage_masks, J_usage_masks, print_warnings, threads)
+        else:
+            aa_seqs, seq_lens, invalid = self._encode_aa_batch(seqs)
+            v_flat, v_off, v_uniform, v_uniform_len, v_maxcnt = \
+                self._prepare_batch_masks(V_usage_masks, n, True, print_warnings)
+            j_flat, j_off, j_uniform, j_uniform_len, j_maxcnt = \
+                self._prepare_batch_masks(J_usage_masks, n, False, print_warnings)
+            maxJ = max(1, j_uniform_len if j_uniform != 0 else j_maxcnt)
+            n_chunks = self._choose_chunks(n, n_jobs)
+            out = self._call_batch(
+                aa_seqs, seq_lens,
+                v_flat, v_off, v_uniform, v_uniform_len,
+                j_flat, j_off, j_uniform, j_uniform_len,
+                n_chunks, maxJ
+            )
         # Invalid sequences contribute 0; optionally warn.
         for i in invalid:
             if print_warnings:
                 print('Invalid amino acid CDR3 sequence: ' + str(seqs[i]))
         return out
+
+    def _encode_nt_batch_aa(self, seqs):
+        n = len(seqs)
+        if n == 0:
+            return np.zeros((0, 1), dtype=np.int16), np.zeros(0, dtype=np.int32)
+        try:
+            lens_nt = np.fromiter(map(len, seqs), dtype=np.int32, count=n)
+            if np.any((lens_nt <= 0) | (lens_nt % 3 != 0)):
+                raise ValueError
+            joined = ''.join(seqs)
+            raw = joined.encode('latin-1').translate(self._nt_trans)
+            if b'\xff' in raw:
+                raise ValueError
+            offsets = np.empty(n + 1, dtype=np.int64)
+            offsets[0] = 0
+            np.cumsum(lens_nt, out=offsets[1:])
+            max_aa = max(1, int(lens_nt.max()) // 3)
+            aa_buf = np.zeros((n, max_aa), dtype=np.int16)
+            aa_lens = np.zeros(n, dtype=np.int32)
+            flat = np.frombuffer(raw, dtype=np.uint8)
+            fk.encode_nt_flat_to_aa(
+                flat, offsets, lens_nt, self._codon_lsf_to_aaidx, aa_buf, aa_lens)
+            return aa_buf, aa_lens
+        except (TypeError, UnicodeEncodeError, AttributeError, ValueError):
+            pass
+        nt_buf, nt_lens, nt_invalid = self._encode_nt_batch(seqs)
+        pad3 = (nt_buf.shape[1] // 3) * 3
+        if pad3 == 0:
+            return np.zeros((n, 1), dtype=np.int16), np.zeros(n, dtype=np.int32)
+        codes_arr = nt_buf[:, :pad3].reshape((n, pad3 // 3, 3)).astype(np.int32)
+        code = 16 * codes_arr[:, :, 0] + 4 * codes_arr[:, :, 1] + codes_arr[:, :, 2]
+        return self._codon_lsf_to_aaidx[code].astype(np.int16), (nt_lens // 3).astype(np.int32)
 
     def compute_nt_CDR3_pgen_batch(self, CDR3_ntseqs,
                                    V_usage_masks=None, J_usage_masks=None,
@@ -728,30 +961,24 @@ class FastPgen:
         n = len(seqs)
         if n == 0:
             return np.zeros(0, dtype=np.float64)
-        # encode nt -> codon symbols (aa alphabet indices) with vectorized numpy
-        nt_buf, nt_lens, nt_invalid = self._encode_nt_batch(seqs)
-        pad3 = (nt_buf.shape[1] // 3) * 3
-        if pad3 == 0:
-            aa_seqs2 = np.zeros((n, 1), dtype=np.int16)
-            aa_lens2 = np.zeros(n, dtype=np.int32)
-        else:
-            codes_arr = nt_buf[:, :pad3].reshape((n, pad3 // 3, 3)).astype(np.int32)
-            code = 16 * codes_arr[:, :, 0] + 4 * codes_arr[:, :, 1] + codes_arr[:, :, 2]
-            aa_seqs2 = self._codon_lsf_to_aaidx[code].astype(np.int16)
-            aa_lens2 = (nt_lens // 3).astype(np.int32)
+        threads = self._resolve_threads(n_jobs, n)
+        if n >= 4096 and threads > 1:
+            return self._compute_streaming(
+                n, lambda s, e: self._encode_nt_batch_aa(seqs[s:e]),
+                V_usage_masks, J_usage_masks, print_warnings, threads)
+        aa_seqs2, aa_lens2 = self._encode_nt_batch_aa(seqs)
         v_flat, v_off, v_uniform, v_uniform_len, v_maxcnt = \
             self._prepare_batch_masks(V_usage_masks, n, True, print_warnings)
         j_flat, j_off, j_uniform, j_uniform_len, j_maxcnt = \
             self._prepare_batch_masks(J_usage_masks, n, False, print_warnings)
         maxJ = max(1, j_uniform_len if j_uniform != 0 else j_maxcnt)
         n_chunks = self._choose_chunks(n, n_jobs)
-        out = self._call_batch(
+        return self._call_batch(
             aa_seqs2, aa_lens2,
             v_flat, v_off, v_uniform, v_uniform_len,
             j_flat, j_off, j_uniform, j_uniform_len,
             n_chunks, maxJ
         )
-        return out
 
     def _encode_nt_batch(self, seqs):
         n = len(seqs)

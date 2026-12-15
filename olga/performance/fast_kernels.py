@@ -858,6 +858,49 @@ def pgen_vj_single(
     )
 
 
+@nb.njit(cache=True)
+def scatter_encoded_to_padded(flat, offsets, lens, out):
+    """Copy a flattened encoded sequence buffer into a zero-padded 2D array."""
+    n = out.shape[0]
+    for i in range(n):
+        L = lens[i]
+        o = offsets[i]
+        for j in range(L):
+            out[i, j] = flat[o + j]
+
+
+@nb.njit(cache=True)
+def encode_nt_flat_to_aa(flat, offsets, nt_lens, codon_map, out, out_lens):
+    """Convert flattened nucleotide codes directly to codon-symbol indices."""
+    n = out.shape[0]
+    for i in range(n):
+        L = nt_lens[i] // 3
+        out_lens[i] = L
+        o = offsets[i]
+        for c in range(L):
+            n0 = flat[o + 3 * c]
+            n1 = flat[o + 3 * c + 1]
+            n2 = flat[o + 3 * c + 2]
+            out[i, c] = codon_map[16 * n0 + 4 * n1 + n2]
+
+
+@nb.njit(cache=True)
+def build_csr_from_ids(mask_ids, u_off, u_flat, out_off, out_flat):
+    """Expand per-sequence unique-mask ids into a CSR index array."""
+    n = mask_ids.shape[0]
+    out_off[0] = 0
+    cur = 0
+    for i in range(n):
+        uid = mask_ids[i]
+        s = u_off[uid]
+        e = u_off[uid + 1]
+        length = e - s
+        out_off[i + 1] = cur + length
+        for j in range(length):
+            out_flat[cur + j] = u_flat[s + j]
+        cur += length
+
+
 @nb.njit(fastmath=True, nogil=True, cache=True)
 def pgen_vdj_chunk(
     aa_seqs, seq_lens, start_i, end_i,
