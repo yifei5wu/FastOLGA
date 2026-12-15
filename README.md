@@ -15,6 +15,10 @@ Full command-line wall-clock throughput on 390,902 human TRB CDR3 sequences (`be
 | 16 | 123,688 seq/s |
 | 32 | 132,833 seq/s |
 
+![Benchmark runtime comparison](benchmarks/figures/benchmark_runtime.png)
+
+![Thread-scaling runtime comparison](benchmarks/figures/benchmark_thread_runtime.png)
+
 ## Motivation
 
 Motivated by our experience using tools such as tcrsep, where large-scale Pgen computation motivated further runtime improvements, we developed FastOLGA to make these workflows more efficient while remaining compatible with OLGA.
