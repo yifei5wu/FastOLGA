@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "olga"
 version = "1.3.0"
-description = "Compute generation probability of CDR3 sequences"
+description = "FastOLGA: architecture and algorithm engineering optimization of OLGA for CDR3 generation probability computation"
 readme = "README.md"
 requires-python = ">=2.7"
 license = {text = "GPLv3"}

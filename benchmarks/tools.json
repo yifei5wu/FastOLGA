@@ -1,6 +1,53 @@
 {
-  "default_dataset": "reference_TRB",
+  "default_dataset": "tiny_TRB",
   "datasets": {
+    "tiny_TRB": {
+      "path": "benchmarks/reference_data/reference_TRB_nt_100.tsv",
+      "nt_seq_path": "benchmarks/reference_data/reference_TRB_nt_100.txt",
+      "model": "humanTRB",
+      "lines_to_skip": 1,
+      "seq_in": 2,
+      "v_in": 0,
+      "j_in": 1,
+      "seq_type_out": "ntseq",
+      "n_sequences": 100,
+      "sha256": "adb38788af052a651a74988f83387aed64a74a44e29f801bfac1b59f130616e1"
+    },
+    "medium_TRB": {
+      "path": "benchmarks/reference_data/reference_TRB_nt_10000.tsv",
+      "nt_seq_path": "benchmarks/reference_data/reference_TRB_nt_10000.txt",
+      "model": "humanTRB",
+      "lines_to_skip": 1,
+      "seq_in": 2,
+      "v_in": 0,
+      "j_in": 1,
+      "seq_type_out": "ntseq",
+      "n_sequences": 10000,
+      "sha256": "39d061870939f63abf6f0c45ebf65b66b22e2916d2de41dba0c8740fdc0301d2"
+    },
+    "large_TRB": {
+      "path": "benchmarks/reference_data/reference_TRB_nt_100000.tsv",
+      "nt_seq_path": "benchmarks/reference_data/reference_TRB_nt_100000.txt",
+      "model": "humanTRB",
+      "lines_to_skip": 1,
+      "seq_in": 2,
+      "v_in": 0,
+      "j_in": 1,
+      "seq_type_out": "ntseq",
+      "n_sequences": 100000,
+      "sha256": "3f1425e1d204da11c6955af20be993e96a16da7f05a23a51bcf4e655ffba8d21"
+    },
+    "huge_TRB": {
+      "path": "benchmarks/reference_data/reference_TRB_nt_1000000.tsv",
+      "model": "humanTRB",
+      "lines_to_skip": 1,
+      "seq_in": 2,
+      "v_in": 0,
+      "j_in": 1,
+      "seq_type_out": "ntseq",
+      "n_sequences": 1000000,
+      "sha256": "17506112cb1fc443b076329e1136637a58a764508e555912e19d3d3e6d50a3f1"
+    },
     "reference_TRB": {
       "path": "benchmarks/reference_data/reference_TRB.tsv",
       "model": "humanTRB",
@@ -8,13 +55,14 @@
       "seq_in": 2,
       "v_in": 0,
       "j_in": 1,
+      "seq_type_out": "all",
       "n_sequences": 390902,
       "sha256": "853545c7530ebf731e773cd5c09658d0cfdc6329033550ada12acce486d7948d"
     }
   },
   "tools": {
     "fastolga": {
-      "description": "OLGA compute_pgen with FastPgen batch backend",
+      "description": "FastOLGA compute_pgen with optimized batch backend",
       "command": [
         "{python}",
         "{repo}/olga/compute_pgen.py",
@@ -24,6 +72,7 @@
         "--seq_in", "{seq_in}",
         "--v_in", "{v_in}",
         "--j_in", "{j_in}",
+        "--seq_type_out", "{seq_type_out}",
         "--display_off",
         "--time_updates_off",
         "--num_threads", "{threads}",
@@ -32,6 +81,82 @@
       "env": {
         "PYTHONPATH": "{repo}"
       }
+    },
+    "olga_original": {
+      "description": "Original OLGA Python implementation",
+      "command": [
+        "olga-compute_pgen",
+        "--{model}",
+        "-i", "{dataset_path}",
+        "--lines_to_skip", "{lines_to_skip}",
+        "--seq_in", "{seq_in}",
+        "--v_in", "{v_in}",
+        "--j_in", "{j_in}",
+        "--seq_type_out", "{seq_type_out}",
+        "--display_off",
+        "--time_updates_off",
+        "--skip_fast_pgen",
+        "-o", "{output}"
+      ],
+      "env": {
+        "PYTHONPATH": ""
+      },
+      "threads": [1],
+      "output_header_lines": 0
+    },
+    "olga_numba": {
+      "description": "OLGA with upstream numba FastPgen backend",
+      "command": [
+        "olga-compute_pgen",
+        "--{model}",
+        "-i", "{dataset_path}",
+        "--lines_to_skip", "{lines_to_skip}",
+        "--seq_in", "{seq_in}",
+        "--v_in", "{v_in}",
+        "--j_in", "{j_in}",
+        "--seq_type_out", "{seq_type_out}",
+        "--display_off",
+        "--time_updates_off",
+        "-o", "{output}"
+      ],
+      "env": {
+        "PYTHONPATH": ""
+      },
+      "threads": [1],
+      "output_header_lines": 0
+    },
+    "olga_numba_parallel": {
+      "description": "Upstream numba FastPgen with external multi-process sharding",
+      "command": [
+        "{python}",
+        "{repo}/benchmarks/wrappers/olga_numba_parallel.py",
+        "{dataset_path}",
+        "{threads}",
+        "{run_dir}",
+        "{output}",
+        "--model", "{model}",
+        "--lines_to_skip", "{lines_to_skip}",
+        "--seq_in", "{seq_in}",
+        "--v_in", "{v_in}",
+        "--j_in", "{j_in}",
+        "--seq_type_out", "{seq_type_out}"
+      ],
+      "env": {
+        "PYTHONPATH": ""
+      },
+      "output_header_lines": 0
+    },
+    "igor": {
+      "description": "IGoR Pgen evaluation workflow",
+      "command": [
+        "{python}",
+        "{repo}/benchmarks/wrappers/igor_pgen.py",
+        "{run_dir}",
+        "{nt_seq_path}",
+        "{threads}",
+        "{output}"
+      ],
+      "output_header_lines": 1
     }
   }
 }

@@ -1,0 +1,13 @@
+tool,dataset,model,n_sequences,threads,repeats,median_sec,min_sec,max_sec,speedup_vs_1thread,output_rows_ok
+fastolga,huge_TRB,humanTRB,1000000,1,1,25.3301,25.3301,25.3301,1.000,True
+fastolga,huge_TRB,humanTRB,1000000,2,1,14.8114,14.8114,14.8114,1.710,True
+fastolga,huge_TRB,humanTRB,1000000,4,1,9.8105,9.8105,9.8105,2.582,True
+fastolga,huge_TRB,humanTRB,1000000,8,1,7.3467,7.3467,7.3467,3.448,True
+fastolga,huge_TRB,humanTRB,1000000,16,1,5.9633,5.9633,5.9633,4.248,True
+fastolga,huge_TRB,humanTRB,1000000,32,1,5.4425,5.4425,5.4425,4.654,True
+olga_numba_parallel,huge_TRB,humanTRB,1000000,1,1,173.0687,173.0687,173.0687,1.000,True
+olga_numba_parallel,huge_TRB,humanTRB,1000000,2,1,87.0408,87.0408,87.0408,1.988,True
+olga_numba_parallel,huge_TRB,humanTRB,1000000,4,1,44.7150,44.7150,44.7150,3.870,True
+olga_numba_parallel,huge_TRB,humanTRB,1000000,8,1,23.5429,23.5429,23.5429,7.351,True
+olga_numba_parallel,huge_TRB,humanTRB,1000000,16,1,12.9519,12.9519,12.9519,13.362,True
+olga_numba_parallel,huge_TRB,humanTRB,1000000,32,1,8.0770,8.0770,8.0770,21.427,True

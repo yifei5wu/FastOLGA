@@ -1,0 +1,16 @@
+tool	dataset	model	n_sequences	threads	repeats	median_sec	min_sec	max_sec	speedup_vs_1thread	output_rows_ok
+fastolga	medium_TRB	humanTRB	10000	1	1	1.5123	1.5123	1.5123	1.000	True
+fastolga	medium_TRB	humanTRB	10000	2	1	1.4349	1.4349	1.4349	1.054	True
+fastolga	medium_TRB	humanTRB	10000	4	1	1.3713	1.3713	1.3713	1.103	True
+fastolga	medium_TRB	humanTRB	10000	8	1	1.3855	1.3855	1.3855	1.091	True
+fastolga	medium_TRB	humanTRB	10000	16	1	1.3549	1.3549	1.3549	1.116	True
+fastolga	medium_TRB	humanTRB	10000	32	1	1.3778	1.3778	1.3778	1.098	True
+olga_numba	medium_TRB	humanTRB	10000	1	1	3.0539	3.0539	3.0539	1.000	True
+igor	medium_TRB	humanTRB	10000	32	1	132.1731	132.1731	132.1731		True
+olga_numba_parallel	medium_TRB	humanTRB	10000	1	1	3.0865	3.0865	3.0865	1.000	True
+olga_numba_parallel	medium_TRB	humanTRB	10000	2	1	2.2552	2.2552	2.2552	1.369	True
+olga_numba_parallel	medium_TRB	humanTRB	10000	4	1	1.9827	1.9827	1.9827	1.557	True
+olga_numba_parallel	medium_TRB	humanTRB	10000	8	1	1.7537	1.7537	1.7537	1.760	True
+olga_numba_parallel	medium_TRB	humanTRB	10000	16	1	1.7495	1.7495	1.7495	1.764	True
+olga_numba_parallel	medium_TRB	humanTRB	10000	32	1	2.1935	2.1935	2.1935	1.407	True
+olga_original	medium_TRB	humanTRB	10000	1	1	152.7528	152.7528	152.7528	1.000	True
