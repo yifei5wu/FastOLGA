@@ -4,16 +4,16 @@ FastOLGA is a performance-oriented engineering implementation built on OLGA for 
 
 ## Benchmark
 
-Full command-line wall-clock throughput on 390,902 human TRB CDR3 sequences (`benchmarks/reference_data/reference_TRB.tsv`; median of 3 runs, listed in `benchmarks/results/tool_benchmark.tsv`):
+Full command-line wall-clock throughput on 100,000 human TRB CDR3 sequences (`large_TRB`, single run, listed in `benchmarks/results/large_tool_comparison.tsv`):
 
 | Threads | throughput |
 |---:|---:|
-| 1 | 33,981 seq/s |
-| 2 | 56,533 seq/s |
-| 4 | 83,744 seq/s |
-| 8 | 109,813 seq/s |
-| 16 | 123,688 seq/s |
-| 32 | 132,833 seq/s |
+| 1 | 26,744 seq/s |
+| 2 | 36,576 seq/s |
+| 4 | 45,397 seq/s |
+| 8 | 51,462 seq/s |
+| 16 | 53,628 seq/s |
+| 32 | 54,520 seq/s |
 
 ![Benchmark runtime comparison](benchmarks/figures/benchmark_runtime.png)
 
